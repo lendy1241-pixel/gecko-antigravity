@@ -486,6 +486,23 @@ void CGInstallImprovements(void) {
     }
 }
 
+static CGFloat CGTopSafeAreaTuckOffset(UIView *root) {
+    CGFloat safeTop = root.safeAreaInsets.top;
+    if (safeTop <= 0.0 && root.window) {
+        safeTop = root.window.safeAreaInsets.top;
+    }
+    if (safeTop >= 54.0) {
+        // Dynamic Island (~59pt): island bottom sits around ~48pt.
+        return -11.0;
+    }
+    if (safeTop >= 40.0) {
+        // Notched iPhone (44pt or 47pt): status bar and notch end near ~31pt.
+        // Tuck webView top to ~30pt so page header sits snugly beneath the status bar.
+        return -(safeTop - 30.0);
+    }
+    return 0.0;
+}
+
 void CGApplyFullscreen(UIViewController *controller) {
     UIView *root = controller.view;
     if (!root) return;
@@ -520,16 +537,21 @@ void CGApplyFullscreen(UIViewController *controller) {
                         constraint.secondAttribute == NSLayoutAttributeBottom;
         if (vertical) constraint.active = NO;
     }
+    CGFloat topOffset = CGTopSafeAreaTuckOffset(root);
     if (!ours) {
         content.translatesAutoresizingMaskIntoConstraints = NO;
         ours = @[
-            [content.topAnchor constraintEqualToAnchor:root.safeAreaLayoutGuide.topAnchor],
+            [content.topAnchor constraintEqualToAnchor:root.safeAreaLayoutGuide.topAnchor constant:topOffset],
             [content.bottomAnchor constraintEqualToAnchor:root.bottomAnchor]
         ];
         objc_setAssociatedObject(content, &CGOwnedLayoutConstraintsKey, ours,
                                  OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         [NSLayoutConstraint activateConstraints:ours];
     } else {
+        NSLayoutConstraint *topConstraint = ours.firstObject;
+        if (fabs(topConstraint.constant - topOffset) > 0.5) {
+            topConstraint.constant = topOffset;
+        }
         for (NSLayoutConstraint *constraint in ours)
             if (!constraint.active) constraint.active = YES;
     }
