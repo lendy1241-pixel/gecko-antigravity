@@ -12,8 +12,68 @@
 static IMP CGOriginalUIViewHiddenSetter = NULL;
 static IMP CGOriginalToolbarBoundsGetter = NULL;
 static IMP CGOriginalTopToolbarBoundsGetter = NULL;
+static IMP CGOriginalWindowSafeAreaInsets = NULL;
+static IMP CGOriginalChildViewUpdateSafeAreaInsets = NULL;
+static BOOL CGChildViewSafeAreaFixInstalled = NO;
+static BOOL CGSafeAreaTopZeroGuard = NO;
 static char CGOwnedLayoutConstraintsKey;
 static char CGStatusBarThemeSyncKey;
+
+static CGFloat CGTopSafeAreaTuckOffset(UIView *root);
+
+static UIEdgeInsets CGWindowSafeAreaInsets(id self, SEL _cmd) {
+    UIEdgeInsets insets = ((UIEdgeInsets (*)(id, SEL))CGOriginalWindowSafeAreaInsets)(self, _cmd);
+    if (CGSafeAreaTopZeroGuard) {
+        insets.top = 0.0;
+    }
+    return insets;
+}
+
+static void CGChildViewUpdateSafeAreaInsets(id self, SEL _cmd) {
+    if (!CGOriginalChildViewUpdateSafeAreaInsets) return;
+    UIView *view = (UIView *)self;
+    UIWindow *window = view.window;
+    BOOL shouldZeroTop = (window != nil && CGTopSafeAreaTuckOffset(window) < -0.5);
+    if (shouldZeroTop) {
+        CGSafeAreaTopZeroGuard = YES;
+    }
+    ((void (*)(id, SEL))CGOriginalChildViewUpdateSafeAreaInsets)(self, _cmd);
+    if (shouldZeroTop) {
+        CGSafeAreaTopZeroGuard = NO;
+    }
+}
+
+static void CGInstallChildViewSafeAreaFix(void) {
+    if (CGChildViewSafeAreaFixInstalled) return;
+    Class childCls = NSClassFromString(@"ChildView");
+    if (!childCls) return;
+
+    SEL updateSel = NSSelectorFromString(@"updateSafeAreaInsets");
+    Method mUpdate = class_getInstanceMethod(childCls, updateSel);
+    Method mWinInsets = class_getInstanceMethod(UIWindow.class, @selector(safeAreaInsets));
+    if (!mUpdate || !mWinInsets) return;
+
+    CGOriginalWindowSafeAreaInsets = method_getImplementation(mWinInsets);
+    class_replaceMethod(UIWindow.class, @selector(safeAreaInsets),
+                        (IMP)CGWindowSafeAreaInsets,
+                        method_getTypeEncoding(mWinInsets));
+
+    CGOriginalChildViewUpdateSafeAreaInsets = method_getImplementation(mUpdate);
+    class_replaceMethod(childCls, updateSel,
+                        (IMP)CGChildViewUpdateSafeAreaInsets,
+                        method_getTypeEncoding(mUpdate));
+
+    CGChildViewSafeAreaFixInstalled = YES;
+}
+
+static void CGRefreshChildViewSafeArea(UIView *webView) {
+    UIView *engineView = webView.subviews.firstObject;
+    if (!engineView) return;
+    SEL updateSel = NSSelectorFromString(@"updateSafeAreaInsets");
+    if ([engineView respondsToSelector:updateSel]) {
+        ((void (*)(id, SEL))objc_msgSend)(engineView, updateSel);
+    }
+}
 
 @class CGStatusBarThemeSync;
 
@@ -67,6 +127,7 @@ static BOOL CGColorMatches(UIColor *a, UIColor *b) {
 @property (nonatomic, weak) UIView *webContentView;
 @property (nonatomic, weak) UIView *contentContainerView;
 @property (nonatomic, weak) UIView *webView;
+@property (nonatomic, weak) UIView *lastRefreshedEngineView;
 @property (nonatomic, weak) UIView *errorView;
 @property (nonatomic, weak) UIView *pageBackgroundView;
 @property (nonatomic, strong) UIView *backingView;
@@ -185,6 +246,14 @@ static BOOL CGColorMatches(UIColor *a, UIColor *b) {
 
 - (void)syncStateFromLayout:(UIView *)contentView {
     [self ensureAttachedToContentView:contentView];
+    UIView *engineView = self.webView.subviews.firstObject;
+    if (engineView && engineView != self.lastRefreshedEngineView) {
+        CGInstallChildViewSafeAreaFix();
+        if (CGChildViewSafeAreaFixInstalled) {
+            self.lastRefreshedEngineView = engineView;
+            CGRefreshChildViewSafeArea(self.webView);
+        }
+    }
     if (!self.pageBackgroundView || !self.backingView) return;
 
     self.backingView.hidden = self.pageBackgroundView.hidden;
@@ -484,6 +553,7 @@ void CGInstallImprovements(void) {
                 (IMP)CGTopToolbarZeroHeight, method_getTypeEncoding(bounds));
         }
     }
+    CGInstallChildViewSafeAreaFix();
 }
 
 static CGFloat CGTopSafeAreaTuckOffset(UIView *root) {
@@ -557,6 +627,7 @@ void CGApplyFullscreen(UIViewController *controller) {
     }
     // Prevent hidden overlays from taking priority over actual web touches.
     [root bringSubviewToFront:content];
+    CGInstallChildViewSafeAreaFix();
     CGAttachStatusBarThemeSync(controller, content);
 }
 
