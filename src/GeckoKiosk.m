@@ -158,6 +158,8 @@ __attribute__((constructor)) static void startKiosk(void){
         [d setObject:@"lastTab" forKey:@"default.HomepageSettings.openingScreen"];
         // Prevent Reynard's dynamic toolbar from reserving phantom space.
         [d setBool:NO forKey:@"default.AppearanceSettings.scrollToHideToolbarEnabled"];
+        // Disable DoH so DNS resolves immediately through the system/proxy resolver.
+        [d setInteger:5 forKey:@"default.DNSOverHTTPS.protectionLevel"];
         // Fix only the damaged selected session; preserve valid last tabs.
         CGRepairRestoredTabIfNecessary(homepage());
         CGInstallImprovements();

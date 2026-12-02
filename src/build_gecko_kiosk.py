@@ -225,9 +225,23 @@ def main() -> None:
     if args.ldid_sign:
         dylib = ldid_sign_bytes(dylib, "Frameworks/GeckoKiosk.dylib")
 
+    gecko_net_prefs = (
+        '// Mobile 4G + proxy long-lived stream stability tuning\n'
+        'pref("network.http.http3.enabled", false);\n'
+        'pref("network.dns.disableIPv6", true);\n'
+        'pref("network.http.tcp_keepalive.long_lived_connections", true);\n'
+        'pref("network.http.tcp_keepalive.long_lived_idle_time", 25);\n'
+        'pref("network.tcp.keepalive.enabled", true);\n'
+        'pref("network.tcp.keepalive.idle_time", 25);\n'
+        'pref("network.http.http2.ping-threshold", 15);\n'
+        'pref("network.http.http2.ping-timeout", 6);\n'
+        'pref("network.manage-offline-status", false);\n'
+    ).encode()
+
     assets = {
         APP + "GeckoSite.json": json.dumps({"homepage": args.url, "websiteApp": True, "version": 4}).encode(),
         APP + "Frameworks/GeckoKiosk.dylib": dylib,
+        APP + "Frameworks/GeckoView.framework/Frameworks/defaults/pref/zzzz-gecko-kiosk.js": gecko_net_prefs,
     }
     for filename, data in icons(args.icon).items():
         assets[APP + filename] = data

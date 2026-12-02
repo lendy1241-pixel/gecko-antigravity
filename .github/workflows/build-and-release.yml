@@ -132,6 +132,7 @@ jobs:
               files = set(z.namelist())
               for suffix in (
                   "Frameworks/GeckoKiosk.dylib",
+                  "Frameworks/GeckoView.framework/Frameworks/defaults/pref/zzzz-gecko-kiosk.js",
                   "GeckoSite.json",
                   "Reynard",
                   "PlugIns/Reynard Helper.appex/Reynard Helper",
