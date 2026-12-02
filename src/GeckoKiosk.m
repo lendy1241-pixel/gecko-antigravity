@@ -124,8 +124,6 @@ static void didAppear(id self,SEL _cmd,BOOL anim) {
         }
     }
 }
-static BOOL statusHidden(id self,SEL s){return YES;}
-static id noChild(id self,SEL s){return nil;}
 static void replace(Class klass,SEL sel,IMP newer,IMP *saved) {
     Method m=class_getInstanceMethod(klass,sel);if (!m)return;
     if (saved)*saved=method_getImplementation(m);
@@ -159,8 +157,6 @@ __attribute__((constructor)) static void startKiosk(void){
         replace(cls,@selector(viewDidLoad),(IMP)didLoad,&originalLoad);
         replace(cls,@selector(viewDidLayoutSubviews),(IMP)didLayout,&originalLayout);
         replace(cls,@selector(viewDidAppear:),(IMP)didAppear,&originalAppear);
-        class_replaceMethod(cls,@selector(prefersStatusBarHidden),(IMP)statusHidden,"c@:");
-        class_replaceMethod(cls,@selector(childForStatusBarHidden),(IMP)noChild,"@@:");
         Class sceneClass = NSClassFromString(@"Reynard.SceneDelegate");
         if (sceneClass) {
             replace(sceneClass,@selector(scene:willConnectToSession:options:),(IMP)sceneConnect,&originalConnect);

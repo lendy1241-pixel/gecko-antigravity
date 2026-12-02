@@ -147,6 +147,7 @@ jobs:
               assert info["CFBundleDisplayName"] == app_name[:30]
               assert info["CFBundleShortVersionString"] == expected_ver
               assert "CFBundleIconName" not in info
+              assert not info.get("UIStatusBarHidden")
               assert info["CFBundleIcons"]["CFBundlePrimaryIcon"]["CFBundleIconName"] == "AntigravityIcon"
               assert info["CFBundleIcons~ipad"]["CFBundlePrimaryIcon"]["CFBundleIconName"] == "AntigravityIcon"
               assert [a["UIApplicationShortcutItemTitle"] for a in info["UIApplicationShortcutItems"]] == [

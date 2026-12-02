@@ -13,7 +13,7 @@
   - 默认启用 TrollStore `ts_ptrace_jit` 与完整私有权限（entitlements）。
   - 保留简体中文（`zh-Hans.lproj`）、繁体中文（`zh-Hant.lproj`）和英文语言包。
 - **0.23.3 沉浸式全屏适配（源码 `src/`）**：
-  - `GeckoKioskFixes.m`：在原有 `Reynard.BottomToolbar` 隐藏的基础上，补充了对 `Reynard.TopToolbar` 的高度归零 Hook，同时兼容 Reynard 0.23.1+ 新增的多窗口 `windows` 数据库表的异常标签恢复。
+  - `GeckoKioskFixes.m`：在原有 `Reynard.BottomToolbar` 隐藏的基础上，补充了对 `Reynard.TopToolbar` 的高度归零 Hook、顶部安全区适配（避开刘海屏遮挡并恢复自适应状态栏）以及 Reynard 0.23.1+ 多窗口 `windows` 数据库表的异常标签恢复。
   - `GeckoKioskRuntime.m`：运行时检测 `Unknown Protocol` 页面并优先尝试原生返回或回退主页。
   - `GeckoKioskIMEFix.m`：修复 iOS 15 在空富文本编辑器（如 `antigravity.google.com`）首次拼音上屏后光标回跳 1 字的问题。
 - **应用品牌定制**：

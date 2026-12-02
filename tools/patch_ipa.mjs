@@ -266,7 +266,7 @@ export function patchInfoPlist(rawBuf, bundleId, appName) {
     dictSet(parsed, "CFBundleURLTypes", [
       { CFBundleURLName: bundleId, CFBundleURLSchemes: ["gek-" + schemeSuffix] },
     ]);
-    dictSet(parsed, "UIStatusBarHidden", true);
+    dictDelete(parsed, "UIStatusBarHidden");
     dictSet(parsed, "UIViewControllerBasedStatusBarAppearance", true);
     dictSet(parsed, "UIRequiresFullScreen", true);
     dictSet(parsed, "UIApplicationShortcutItems", [

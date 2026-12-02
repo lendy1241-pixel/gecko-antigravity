@@ -169,7 +169,7 @@ def replace_plist(raw: bytes, bundle_id: str, app_name: str) -> bytes:
         }
         scheme_suffix = re.sub(r"[^a-z0-9]", "", bundle_id.lower())[-6:] or "kiosk1"
         obj["CFBundleURLTypes"] = [{"CFBundleURLName": bundle_id, "CFBundleURLSchemes": ["gek-" + scheme_suffix]}]
-        obj["UIStatusBarHidden"] = True
+        obj.pop("UIStatusBarHidden", None)
         obj["UIViewControllerBasedStatusBarAppearance"] = True
         obj["UIRequiresFullScreen"] = True
         obj["UIApplicationShortcutItems"] = [

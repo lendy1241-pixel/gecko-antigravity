@@ -121,7 +121,7 @@ void CGApplyFullscreen(UIViewController *controller) {
     if (!ours) {
         content.translatesAutoresizingMaskIntoConstraints = NO;
         ours = @[
-            [content.topAnchor constraintEqualToAnchor:root.topAnchor],
+            [content.topAnchor constraintEqualToAnchor:root.safeAreaLayoutGuide.topAnchor],
             [content.bottomAnchor constraintEqualToAnchor:root.bottomAnchor]
         ];
         objc_setAssociatedObject(content, &CGOwnedLayoutConstraintsKey, ours,
