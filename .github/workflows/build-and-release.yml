@@ -1,0 +1,210 @@
+name: Build and Release Antigravity Gecko IPA
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'src/**'
+      - 'assets/**'
+      - '.github/workflows/build-and-release.yml'
+  workflow_dispatch:
+    inputs:
+      reynard_version:
+        description: Reynard Browser release tag (e.g. 0.23.3)
+        required: true
+        default: '0.23.3'
+        type: string
+      reynard_asset:
+        description: Reynard release asset filename
+        required: true
+        default: 'Reynard-TrollStore.tipa'
+        type: string
+      app_name:
+        description: iOS Home Screen display name
+        required: true
+        default: 'Antigravity'
+        type: string
+      default_url:
+        description: Default homepage URL in GeckoSite.json
+        required: true
+        default: 'https://antigravity.google.com'
+        type: string
+      bundle_id_suffix:
+        description: Six-char lowercase bundle ID suffix (com.551uk.gwa.<suffix>)
+        required: true
+        default: 'kiosk1'
+        type: string
+      publish_release:
+        description: Publish a GitHub Release with the built IPA
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: Build TrollStore IPA
+    runs-on: macos-15
+    timeout-minutes: 40
+    env:
+      REYNARD_VERSION: ${{ inputs.reynard_version || '0.23.3' }}
+      REYNARD_ASSET: ${{ inputs.reynard_asset || 'Reynard-TrollStore.tipa' }}
+      APP_NAME: ${{ inputs.app_name || 'Antigravity' }}
+      DEFAULT_URL: ${{ inputs.default_url || 'https://antigravity.google.com' }}
+      BUNDLE_ID_SUFFIX: ${{ inputs.bundle_id_suffix || 'kiosk1' }}
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install packaging dependencies
+        run: brew install ldid
+
+      - name: Compile arm64 iOS GeckoKiosk.dylib
+        run: |
+          set -euxo pipefail
+          SDK="$(xcrun --sdk iphoneos --show-sdk-path)"
+          xcrun --sdk iphoneos clang -arch arm64 -isysroot "$SDK" -miphoneos-version-min=13.0 \
+            -x objective-c -fobjc-arc -fblocks -dynamiclib \
+            -Wl,-install_name,@executable_path/Frameworks/GeckoKiosk.dylib \
+            src/GeckoKiosk.m src/GeckoKioskFixes.m src/GeckoKioskRuntime.m src/GeckoKioskIMEFix.m \
+            -framework Foundation -framework UIKit -framework CoreGraphics -lobjc -lsqlite3 \
+            -o GeckoKiosk.dylib
+          file GeckoKiosk.dylib
+          xcrun nm -gU GeckoKiosk.dylib | grep -q '_CGInstallRuntimeRecovery'
+          xcrun nm -gU GeckoKiosk.dylib | grep -q '_CGKioskRecoverHome'
+          xcrun nm -gU GeckoKiosk.dylib | grep -q '_CGInstallImprovements'
+          xcrun nm -gU GeckoKiosk.dylib | grep -q '_CGInstallIMEFixes'
+
+      - name: Download Reynard base package
+        run: |
+          set -euxo pipefail
+          curl -fL --retry 4 --retry-delay 4 \
+            "https://github.com/minh-ton/reynard-browser/releases/download/${REYNARD_VERSION}/${REYNARD_ASSET}" \
+            -o reynard-base.tipa
+          if [ "${REYNARD_VERSION}" = "0.23.3" ] && [ "${REYNARD_ASSET}" = "Reynard-TrollStore.tipa" ]; then
+            echo '5ba57df931f90b9d59937ff4de4e7b49fd346896e8327b53799635e1591a44d4  reynard-base.tipa' | shasum -a 256 --check
+          fi
+
+      - name: Prepare Python and Pillow
+        run: |
+          set -euxo pipefail
+          python3 -m venv .venv
+          source .venv/bin/activate
+          python -m pip install --upgrade pip
+          python -m pip install 'Pillow>=10,<13'
+
+      - name: Build IPA
+        run: |
+          set -euxo pipefail
+          source .venv/bin/activate
+          SAFE_NAME="$(printf '%s' "$APP_NAME" | tr -cd 'A-Za-z0-9._-')"
+          OUTPUT_IPA="${SAFE_NAME}-${REYNARD_VERSION}.ipa"
+          echo "OUTPUT_IPA=${OUTPUT_IPA}" >> "$GITHUB_ENV"
+          python src/build_gecko_kiosk.py \
+            --ipa reynard-base.tipa \
+            --dylib GeckoKiosk.dylib \
+            --url "$DEFAULT_URL" \
+            --name "$APP_NAME" \
+            --icon assets/antigravity-icon.png \
+            --id "$BUNDLE_ID_SUFFIX" \
+            --ldid-sign \
+            --output "$OUTPUT_IPA"
+
+      - name: Verify built IPA
+        run: |
+          set -euxo pipefail
+          python3 - <<'PY'
+          import json, os, plistlib, struct, subprocess, tempfile, zipfile
+          from pathlib import Path
+
+          ipa = os.environ["OUTPUT_IPA"]
+          app_name = os.environ["APP_NAME"]
+          expected_id = "com.551uk.gwa." + os.environ["BUNDLE_ID_SUFFIX"]
+          expected_ver = os.environ["REYNARD_VERSION"]
+          root = "Payload/Reynard.app/"
+
+          with zipfile.ZipFile(ipa) as z:
+              assert z.testzip() is None, f"Corrupted {ipa}"
+              files = set(z.namelist())
+              for suffix in (
+                  "Frameworks/GeckoKiosk.dylib",
+                  "GeckoSite.json",
+                  "Reynard",
+                  "PlugIns/Reynard Helper.appex/Reynard Helper",
+                  "PlugIns/OpenIn.appex/OpenIn",
+                  "AntigravityIcon60x60@2x.png",
+                  "AntigravityIcon60x60@3x.png",
+                  "AntigravityIcon76x76@2x~ipad.png",
+                  "AntigravityIcon83.5x83.5@2x~ipad.png",
+              ):
+                  assert root + suffix in files, f"Missing {suffix}"
+              assert (root + "ts_ptrace_jit") in files or (root + "jb_ptrace_jit") in files
+
+              info = plistlib.loads(z.read(root + "Info.plist"))
+              assert info["CFBundleIdentifier"] == expected_id
+              assert info["CFBundleDisplayName"] == app_name[:30]
+              assert info["CFBundleShortVersionString"] == expected_ver
+              assert "CFBundleIconName" not in info
+              assert info["CFBundleIcons"]["CFBundlePrimaryIcon"]["CFBundleIconName"] == "AntigravityIcon"
+              assert info["CFBundleIcons~ipad"]["CFBundlePrimaryIcon"]["CFBundleIconName"] == "AntigravityIcon"
+              assert [a["UIApplicationShortcutItemTitle"] for a in info["UIApplicationShortcutItems"]] == [
+                  "Change Website", "Start New Session"
+              ]
+              site = json.loads(z.read(root + "GeckoSite.json"))
+              assert site["homepage"] == os.environ["DEFAULT_URL"]
+              assert site["websiteApp"] is True
+
+              # Check LC_LOAD_DYLIB injection
+              reynard_bin = z.read(root + "Reynard")
+              assert b"com.minh-ton.Reynard" not in reynard_bin
+              ncmds = struct.unpack_from("<I", reynard_bin, 16)[0]
+              pos = 32
+              dylibs = []
+              for _ in range(ncmds):
+                  cmd, sz = struct.unpack_from("<II", reynard_bin, pos)
+                  if cmd == 0xC:
+                      str_off = struct.unpack_from("<I", reynard_bin, pos + 8)[0]
+                      dylibs.append(reynard_bin[pos + str_off:pos + sz].split(b"\x00")[0].decode())
+                  pos += sz
+              assert "@executable_path/Frameworks/GeckoKiosk.dylib" in dylibs, dylibs
+
+              # Verify ldid entitlements on main app, helper, and jit helper
+              with tempfile.TemporaryDirectory() as tmpdir:
+                  for rel in ("Reynard", "PlugIns/Reynard Helper.appex/Reynard Helper", "ts_ptrace_jit"):
+                      if root + rel not in files:
+                          continue
+                      p = Path(tmpdir) / Path(rel).name
+                      p.write_bytes(z.read(root + rel))
+                      ent = subprocess.check_output(["ldid", "-e", str(p)], text=True)
+                      if rel == "Reynard":
+                          assert f"<string>{expected_id}</string>" in ent
+                      elif "Helper" in rel:
+                          assert f"<string>{expected_id}.Helper</string>" in ent
+                      elif "ts_ptrace_jit" in rel:
+                          assert "com.apple.private.security.no-sandbox" in ent
+              print("Verified", ipa, expected_id, expected_ver)
+          PY
+          ls -lh "$OUTPUT_IPA"
+          shasum -a 256 "$OUTPUT_IPA"
+
+      - uses: actions/upload-artifact@v4
+        if: env.OUTPUT_IPA != ''
+        with:
+          name: ${{ env.OUTPUT_IPA }}
+          path: ${{ env.OUTPUT_IPA }}
+          if-no-files-found: ignore
+          retention-days: 30
+
+      - name: Publish GitHub Release
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.publish_release }}
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ env.REYNARD_VERSION }}-${{ env.BUNDLE_ID_SUFFIX }}
+          name: ${{ env.APP_NAME }} (Reynard ${{ env.REYNARD_VERSION }})
+          draft: false
+          fail_on_unmatched_files: true
+          files: ${{ env.OUTPUT_IPA }}
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
