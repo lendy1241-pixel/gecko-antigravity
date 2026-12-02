@@ -69,13 +69,15 @@ jobs:
             -x objective-c -fobjc-arc -fblocks -dynamiclib \
             -Wl,-install_name,@executable_path/Frameworks/GeckoKiosk.dylib \
             src/GeckoKiosk.m src/GeckoKioskFixes.m src/GeckoKioskRuntime.m src/GeckoKioskIMEFix.m \
-            -framework Foundation -framework UIKit -framework CoreGraphics -lobjc -lsqlite3 \
+            -framework Foundation -framework UIKit -framework CoreGraphics -framework QuartzCore -lobjc -lsqlite3 \
             -o GeckoKiosk.dylib
           file GeckoKiosk.dylib
           xcrun nm -gU GeckoKiosk.dylib | grep -q '_CGInstallRuntimeRecovery'
           xcrun nm -gU GeckoKiosk.dylib | grep -q '_CGKioskRecoverHome'
           xcrun nm -gU GeckoKiosk.dylib | grep -q '_CGInstallImprovements'
           xcrun nm -gU GeckoKiosk.dylib | grep -q '_CGInstallIMEFixes'
+          xcrun nm -gU GeckoKiosk.dylib | grep -q '_CGStatusBarStyleOverride'
+          xcrun nm -gU GeckoKiosk.dylib | grep -q '_CGScheduleStatusBarColorBurst'
 
       - name: Download Reynard base package
         run: |

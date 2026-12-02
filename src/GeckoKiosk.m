@@ -5,7 +5,7 @@
 static NSString *kHome = @"GeckoKiosk.homepage", *kStarted = @"GeckoKiosk.didBootstrap";
 static NSURL *pendingURL;
 static BOOL configured = NO, firstAppearance = NO;
-static IMP originalLoad = NULL, originalLayout = NULL, originalAppear = NULL, originalConnect = NULL, originalShortcut = NULL;
+static IMP originalLoad = NULL, originalLayout = NULL, originalAppear = NULL, originalConnect = NULL, originalShortcut = NULL, originalStatusBarStyle = NULL, originalTraitChange = NULL;
 static NSString *defaultHomepage = @"https://antigravity.google.com";
 
 // Implemented in GeckoKioskFixes.m. Applies only to Gecko-Webpage.
@@ -14,6 +14,8 @@ extern void CGApplyFullscreen(UIViewController *controller);
 extern void CGRepairRestoredTabIfNecessary(NSString *homepage);
 extern void CGInstallRuntimeRecovery(void);
 extern void CGInstallIMEFixes(void);
+extern NSInteger CGStatusBarStyleOverride(UIViewController *controller);
+extern void CGScheduleStatusBarColorBurst(UIViewController *controller);
 
 @interface GeckoURLContext : UIOpenURLContext @end
 @implementation GeckoURLContext
@@ -106,6 +108,20 @@ static void sceneShortcut(id self, SEL cmd, UIWindowScene *scene,
 static void fill(UIViewController *c) {
     if (configured) CGApplyFullscreen(c);
 }
+static UIStatusBarStyle statusBarStyle(id self, SEL _cmd) {
+    NSInteger overrideStyle = CGStatusBarStyleOverride(self);
+    if (overrideStyle >= 0) return (UIStatusBarStyle)overrideStyle;
+    if (originalStatusBarStyle) {
+        return ((UIStatusBarStyle (*)(id, SEL))originalStatusBarStyle)(self, _cmd);
+    }
+    return UIStatusBarStyleDefault;
+}
+static void didTraitChange(id self, SEL _cmd, UITraitCollection *prev) {
+    if (originalTraitChange) {
+        ((void (*)(id, SEL, UITraitCollection *))originalTraitChange)(self, _cmd, prev);
+    }
+    CGScheduleStatusBarColorBurst(self);
+}
 static void didLoad(id self,SEL _cmd) {
     CGInstallRuntimeRecovery();
     CGInstallIMEFixes();
@@ -116,6 +132,7 @@ static void didLoad(id self,SEL _cmd) {
 static void didLayout(id self,SEL _cmd){((void(*)(id,SEL))originalLayout)(self,_cmd);fill(self);}
 static void didAppear(id self,SEL _cmd,BOOL anim) {
     ((void(*)(id,SEL,BOOL))originalAppear)(self,_cmd,anim);fill(self);[self setNeedsStatusBarAppearanceUpdate];
+    CGScheduleStatusBarColorBurst(self);
     if (!firstAppearance) {
         firstAppearance=YES;
         if (![[NSUserDefaults standardUserDefaults] boolForKey:kStarted]) {
@@ -157,6 +174,8 @@ __attribute__((constructor)) static void startKiosk(void){
         replace(cls,@selector(viewDidLoad),(IMP)didLoad,&originalLoad);
         replace(cls,@selector(viewDidLayoutSubviews),(IMP)didLayout,&originalLayout);
         replace(cls,@selector(viewDidAppear:),(IMP)didAppear,&originalAppear);
+        replace(cls,@selector(preferredStatusBarStyle),(IMP)statusBarStyle,&originalStatusBarStyle);
+        replace(cls,@selector(traitCollectionDidChange:),(IMP)didTraitChange,&originalTraitChange);
         Class sceneClass = NSClassFromString(@"Reynard.SceneDelegate");
         if (sceneClass) {
             replace(sceneClass,@selector(scene:willConnectToSession:options:),(IMP)sceneConnect,&originalConnect);
